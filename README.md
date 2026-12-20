@@ -1,3 +1,8 @@
+This is a fork of [https://github.com/178lavash178-create/nfs13](https://github.com/178lavash178-create/nfs13) server.  The goal is to provide support for PS3.  
+Currently this is being done using the PS3 emulator RPCS3 since it requires patching 3 bytes of the game binary to accept self-signed server certificates. 
+
+This current version supports public games.   Trying to create a "friends" game currently hangs.
+
 <p align="center">
   <img src="docs/banner.svg" alt="sn0wd0wn: NFS Most Wanted 2012 online revived" width="100%">
 </p>
