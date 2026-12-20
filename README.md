@@ -5,6 +5,11 @@ This current version supports public games.   Trying to create a "friends" game 
 
 The patch file needed for RPCS3 is `client/patches/NPUB30789_patch.yml`.   This patch assumes that exact version of the game.   It likely will not work with other versions as the addresses needing patching are likely different.  This is the only version of the game I currently own, so I cannot verify a patch file for any other edition. 
 
+Also, RPCS3 needs to be configured to use RPCN for the PSN support, and you need to add the custom IP addresses for your local server to the "IP/Hosts switches" line in the RPCS3 Network tab for the game's custom configuration. You'll want a line like the following, replacing 192.168.0.69 with your server's IP address:
+```
+gosredirector.ea.com=192.168.0.69&&gosredirector.online.ea.com=192.168.0.69&&gosredirector.scert.ea.com=192.168.0.69&&gosredirector.stest.ea.com=192.168.0.69&&gosca.ea.com=192.168.0.69&&nfs13-pc.blaze.ea.com=192.168.0.69&&demangler.ea.com=192.168.0.69&&peach.online.ea.com=192.168.0.69
+```
+
 <p align="center">
   <img src="docs/banner.svg" alt="sn0wd0wn: NFS Most Wanted 2012 online revived" width="100%">
 </p>
