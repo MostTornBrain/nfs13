@@ -1,0 +1,16 @@
+Version: 1.2
+PPU-bc0ec6a32569ab470495da87f49fe62eb080f66b:
+  "Accept Any Certificate":
+    Games:
+      "Need for Speed Most Wanted":
+        NPUB30789: [01.03]
+    Author: "MostTornBrain"
+    Patch Version: 1.0
+    Group: ""
+    Notes: "Accept any server certificate. This allows support for third-party servers such as https://github.com/178lavash178-create/nfs13"
+    Patch:
+      - [be32, 0x0071e968, 0x38600000]    
+      - [be32, 0x0071e850, 0x38600000]
+      - [be32, 0x0071ecac, 0x38600015]    # Pretend the Cert matches to CA
+
+
