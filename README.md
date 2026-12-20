@@ -3,6 +3,8 @@ Currently this is being done using the PS3 emulator RPCS3 since it requires patc
 
 This current version supports public games.   Trying to create a "friends" game currently hangs.
 
+The patch file needed for RPCS3 is `client/patches/NPUB30789_patch.yml`.   This patch assumes that exact version of the game.   It likely will not work with other versions as the addresses needing patching are likely different.  This is the only version of the game I currently own, so I cannot verify a patch file for any other edition. 
+
 <p align="center">
   <img src="docs/banner.svg" alt="sn0wd0wn: NFS Most Wanted 2012 online revived" width="100%">
 </p>
