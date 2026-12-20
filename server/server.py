@@ -147,6 +147,8 @@ class ClientSession:
     friends_announced: bool = False
     game_list_id: int = 0
     game_list_subscription: bool = False
+    external_id: int = 0
+    external_name: str = ""
 
 
 @dataclass
@@ -191,6 +193,9 @@ NEXT_GAME_LIST_ID = 1
 
 AUTH_COMMANDS = {
     0x000A: "createAccount",
+    0x001F: "grantEntitlement",
+    0x0020: "listEntitlements",
+    0x0024: "getAuthToken",
     0x0028: "login",
     0x0032: "silentLogin",
     0x003C: "expressLogin",
@@ -198,11 +203,14 @@ AUTH_COMMANDS = {
     0x0064: "listPersonas",
     0x006E: "loginPersona",
     0x0098: "originLogin",
+    0x00C8: "PS3Login",
     0x002F: "getPrivacyPolicyContent",
     0x0029: "acceptTos",
+    0x00E6: "createWalUserSession",
     0x00F1: "acceptLegalDocs",
     0x00F2: "getEmailOptInSettings",
     0x00F6: "getTermsOfServiceContent",
+    0x0104: "getOriginPersona",
 }
 
 GAME_MANAGER_COMMANDS = {
@@ -295,7 +303,7 @@ for _endpoint in ("server_manifest", "friend_upload_cc"):
 GAME_CONFIG = {
     "tos_buffer": "140000",
     "max_concours": "10",
-    "gameName": "nfs-2013-pc",
+    "gameName": "nfs-2013-ps3",
     "serverList": f"{SERVER_HOST}:42127",
 }
 
@@ -574,6 +582,57 @@ def make_full_login_response(persona_name="Player", persona_id=1000001,
     response.append(0x00)
     return bytes(response)
 
+
+def make_ps3_login_response(persona_name="Player", persona_id=1000001,
+                            account_id=1000001, session_key=None,
+                            external_id=0):
+    if session_key is None:
+        session_key = secrets.token_hex(16)
+
+    def tdf_int(tag_hex: str, val: int) -> bytes:
+        return bytes.fromhex(tag_hex) + b"\x00" + tdf_varint(val)
+
+    def tdf_str(tag_hex: str, s: str) -> bytes:
+        return bytes.fromhex(tag_hex) + b"\x01" + tdf_string(s)
+
+    def tdf_struct(tag_hex: str, inner: bytes) -> bytes:
+        return bytes.fromhex(tag_hex) + b"\x03" + inner + b"\x00"
+
+    now = int(time.time())
+
+    pdtl = bytearray()
+    pdtl += tdf_str("93 3b ad", persona_name)           # DSNM
+    pdtl += tdf_int("b2 1c f4", now)                    # LAST
+    pdtl += tdf_int("c2 99 00", persona_id)             # PID
+    pdtl += tdf_int("c2 c8 74", 2)                      # PLAT (2 = PS3)
+    pdtl += tdf_int("cf 48 73", 1)                      # STAS
+    pdtl += tdf_int("e3 29 66", external_id)            # XREF (PSN Account ID)
+    pdtl += tdf_int("e3 4e 70", 2 if external_id else 0) # XTYP (2 = PSN)
+
+    sess = bytearray()
+    sess += tdf_int("8b 5a 64", account_id)             # BUID
+    sess += tdf_int("9b 2c f4", 0)                      # FRST
+    sess += tdf_str("ae 5e 40", session_key)            # KEY
+    sess += tdf_int("b2 cb e7", now)                    # LLOG
+    sess += tdf_str("b6 1a 6c", f"{persona_name.lower()}@lab.lan") # MAIL
+    sess += tdf_struct("c2 4d 2c", bytes(pdtl))         # PDTL
+    sess += tdf_int("d6 99 00", account_id)             # UID
+
+    response = bytearray()
+    response += tdf_int("86 7d 70", 0)                  # AGUP
+    response += tdf_str("b2 4a 34", "")                 # LDHT
+    response += tdf_int("bb 4b f3", 0)                  # NTOS
+    response += tdf_str("c2 3d 2b", f"LOCAL-{session_key}") # PCTK
+    response += tdf_str("c3 2a 76", "")                 # PRIV
+    response += tdf_struct("ce 5c f3", bytes(sess))     # SESS
+    response += tdf_int("cf 08 6d", 1)                  # SPAM
+    response += tdf_str("d2 8c f4", "")                 # THST
+    response += tdf_str("d3 3d 69", "")                 # TSUI
+    response += tdf_str("d3 5c a9", "")                 # TURI
+    response.append(0x00)
+    return bytes(response)
+
+
 def make_filter_user_text_response(request: bytes) -> bytes:
     """filterForProfanity: FilterUserTextResponse with every text PASSED (0).
 
@@ -663,9 +722,10 @@ def make_blaze_notification(component, notification, payload=b"", msg_id=0):
         msg_id,
     ) + payload
 
+
 def make_user_added_notification(blaze_id=1000001, account_id=1000001,
-                                 persona_name="Player"):
-    """Exact NFS13 NotifyUserAdded/UserIdentification wire schema."""
+                                 persona_name="Player", external_id=0,
+                                 external_name=""):
     def tdf_int(tag_hex: str, val: int) -> bytes:
         return bytes.fromhex(tag_hex) + b"\x00" + tdf_varint(val)
 
@@ -675,28 +735,27 @@ def make_user_added_notification(blaze_id=1000001, account_id=1000001,
     def tdf_str(tag_hex: str, value: str) -> bytes:
         return bytes.fromhex(tag_hex) + b"\x01" + tdf_string(value)
 
-    # Exact UserIdentification schema in this NFS13 build begins with AID,
-    # ALOC, EXBB, EXID, ID and NAME.  Optional/default fields may be omitted,
-    # but the account, Blaze id and persona name must describe the local user.
     user = bytearray()
-    user += tdf_int("86 99 00", account_id) # AID
-    user += tdf_int("a6 40 00", blaze_id)   # ID
-    user += tdf_str("ba 1b 65", persona_name) # NAME
+    user += tdf_int("86 99 00", account_id)          # AID
+    user += tdf_int("86 c9 f3", 0x656E5553)          # ALOC (enUS)
+    if external_id or external_name:
+        exbb_name = (external_name or persona_name).encode("latin1")[:20].ljust(20, b"\x00")
+        user += tdf_blob_field("EXBB", exbb_name)    # EXBB (PSN NP Online ID blob)
+        user += tdf_int("97 8a 64", external_id)     # EXID (PSN Account ID)
+    user += tdf_int("a6 40 00", blaze_id)            # ID
+    user += tdf_str("ba 1b 65", persona_name)        # NAME
 
     payload = bytearray()
-    payload += tdf_struct("96 48 74", b"")          # EDAT (empty defaults)
+    payload += tdf_struct("96 48 74", b"")           # EDAT
     payload += tdf_int("9a c9 f3", 3)                # FLGS: subscribed | online
     payload += tdf_struct("d7 39 72", bytes(user))   # USER
     payload.append(0x00)
     return bytes(payload)
 
-def make_user_authenticated_notification(blaze_id=1000001, account_id=1000001,
-                                         persona_name="Player", session_key=""):
-    """Exact NFS13 UserSessionLoginInfo schema (member table 0x010DDB70).
 
-    0x00C04A20 builds the local user from BUID and DSNM.  Without them it is
-    left with id 0 and no name, so 0x00C143C0 never sees its extended data.
-    """
+def make_user_authenticated_notification(blaze_id=1000001, account_id=1000001,
+                                         persona_name="Player", session_key="",
+                                         platform=0):
     now = int(time.time())
     return (tdf_int_field("BUID", blaze_id) +
             tdf_string_field("DSNM", persona_name) +
@@ -706,9 +765,10 @@ def make_user_authenticated_notification(blaze_id=1000001, account_id=1000001,
             tdf_int_field("LLOG", now) +
             tdf_string_field("MAIL", f"{persona_name.lower()}@lab.lan") +
             tdf_int_field("PID", blaze_id) +
-            tdf_int_field("PLAT", 0) +
+            tdf_int_field("PLAT", platform) +
             tdf_int_field("UID", account_id) +
             b"\x00")
+
 
 def parse_network_info(payload: bytes):
     """Return the ADDR field and NQOS renamed to QDAT from updateNetworkInfo.
@@ -1189,7 +1249,7 @@ def make_game_setup_notification_payload(request_payload=b"", game_id=1,
                        raw_address)
     version = (find_tdf_string(request_payload, "GVER") or
                find_tdf_string(request_payload, "VSTR") or
-               "nfs-2013-pc")
+               "nfs-2013-ps3")
     game_name = find_tdf_string(request_payload, "GNAM", player_name)
     capacity = max(1, find_tdf_int(request_payload, "PMAX", 8))
     settings = find_tdf_int(request_payload, "GSET", 0x11F)
@@ -1377,7 +1437,7 @@ def create_game_record(session: ClientSession, request_payload: bytes,
         settings=find_tdf_int(request_payload, "GSET", 0x11F),
         version=(find_tdf_string(request_payload, "GVER") or
                  find_tdf_string(request_payload, "VSTR") or
-                 "nfs-2013-pc"),
+                 "nfs-2013-ps3"),
         name=find_tdf_string(request_payload, "GNAM", session.profile.name),
         matchmaking=matchmaking,
         attributes=find_tdf_field(request_payload, "ATTR", 0x05),
@@ -1529,6 +1589,51 @@ def make_game_name_change_payload(game_id: int, name: str) -> bytes:
 
 def make_banned_list_response(player_ids) -> bytes:
     return tdf_int_list("BANM", tuple(sorted(player_ids))) + b"\x00"
+
+
+def parse_ps3_ticket(payload: bytes):
+    """Walk the PS3Login TCKT TLV stream until account_id (0x0002), then read the next TLV as online_id."""
+    ticket = find_tdf_blob(payload, "TCKT")
+    if len(ticket) < 12:
+        return 0, ""
+
+    # Locate the 0x3000 body section after the 8-byte ticket header
+    pos = 8
+    body = b""
+    while pos + 4 <= len(ticket):
+        sec_type, sec_len = struct.unpack(">HH", ticket[pos:pos + 4])
+        pos += 4
+        if pos + sec_len > len(ticket):
+            break
+        if sec_type == 0x3000:
+            body = ticket[pos:pos + sec_len]
+            break
+        pos += sec_len
+
+    bpos = 0
+    while bpos + 4 <= len(body):
+        field_type, field_len = struct.unpack(">HH", body[bpos:bpos + 4])
+        bpos += 4
+        if bpos + field_len > len(body):
+            break
+
+        if field_type == 0x0002 and field_len == 8:
+            np_account_id = int.from_bytes(body[bpos:bpos + field_len], "big")
+            bpos += field_len
+            # Read the immediately following TLV as the Online ID
+            if bpos + 4 <= len(body):
+                _, next_len = struct.unpack(">HH", body[bpos:bpos + 4])
+                bpos += 4
+                if bpos + next_len <= len(body):
+                    raw_name = body[bpos:bpos + next_len].split(b"\x00", 1)[0]
+                    online_id = raw_name.decode("latin1", errors="replace").strip()
+                    log.info("acct=%d, name=%s", np_account_id, online_id)
+                    return np_account_id, online_id
+            return np_account_id, ""
+
+        bpos += field_len
+
+    return 0, ""
 
 
 async def send_notification(session: ClientSession, component: int,
@@ -2524,6 +2629,19 @@ async def handle_auth_request(session, command, msg_id, payload, peer):
         log.info("[LOGIN TX] msg=%d payload=%d frame=%d", msg_id, len(payload_out), len(resp))
         writer.write(resp)
         await writer.drain()
+    elif command == 0x0024: # getAuthToken
+        token = secrets.token_hex(16)
+        payload_out = tdf_string_field("AUTH", token)
+        resp = make_blaze_response(0x0001, command, msg_id, payload_out)
+        log.info("[getAuthToken] msg=%d payload=%d frame=%d", msg_id, len(payload_out), len(resp))
+        writer.write(resp)
+        await writer.drain()
+    elif command == 0x00E6: # createWalUserSession
+        token = secrets.token_hex(16)
+        payload_out = tdf_string_field("KEY", token)
+        resp = make_blaze_response(0x0001, command, msg_id, payload_out)
+        writer.write(resp)
+        await writer.drain()
     elif command in (0x0098, 0x0032, 0x003C): # originLogin, silentLogin, expressLogin
         session_key = secrets.token_hex(16)
         payload_out = (b"\x00" if command == 0x0032 and MINIMAL_SILENT_LOGIN_RESPONSE
@@ -2557,6 +2675,64 @@ async def handle_auth_request(session, command, msg_id, payload, peer):
             log.warning("Replacing active session for %s id=%d",
                         profile.name, profile.persona_id)
         ACTIVE_SESSIONS[profile.persona_id] = session
+    elif command == 0x00C8: # PS3Login
+        np_id, online_id = parse_ps3_ticket(payload)
+        if online_id:
+            session.external_id = np_id
+            session.external_name = online_id
+            # Sync PlayerRegistry name to match PSN Online ID if still default
+            if profile.name != online_id[:15]:
+                PLAYER_REGISTRY.rename(peer[0], online_id[:15])
+                profile = PLAYER_REGISTRY.get(peer[0])
+                session.profile = profile
+
+        effective_name = session.external_name or profile.name
+        session_key = secrets.token_hex(16)
+        payload_out = make_ps3_login_response(
+            effective_name, profile.persona_id, profile.account_id,
+            session_key, external_id=session.external_id
+        )
+        log.info("[+] Responding to %s (0x%04X) with PS3LoginResponse", cmd_name, command)
+        resp = make_blaze_response(0x0001, command, msg_id, payload_out)
+        log.info("[LOGIN TX] msg=%d payload=%d frame=%d", msg_id, len(payload_out), len(resp))
+        user_authenticated = make_blaze_notification(
+            0x7802, 0x0008,
+            make_user_authenticated_notification(
+                profile.persona_id, profile.account_id, effective_name,
+                session_key, platform=2
+            )
+        )
+        # Complete the RPC callback before announcing authentication.  If both
+        # frames arrive together, UserAuthenticated advances UserManager to 11
+        # before the FullLoginResponse callback checks for state 10.  Let one
+        # client tick elapse so the stock state machine processes them in order.
+        writer.write(resp)
+        await writer.drain()
+        await asyncio.sleep(0.050)
+        writer.write(user_authenticated)
+        await writer.drain()
+        log.info("[USERSESSIONS TX] UserAuthenticated payload=%d frame=%d",
+                 len(user_authenticated) - 12, len(user_authenticated))
+        session.authenticated = True
+        previous = ACTIVE_SESSIONS.get(profile.persona_id)
+        if previous is not None and previous is not session:
+            log.warning("Replacing active session for %s id=%d",
+                        profile.name, profile.persona_id)
+        ACTIVE_SESSIONS[profile.persona_id] = session
+    elif command == 0x0104:  # getOriginPersona
+        now = int(time.time())
+        payload_out = (
+            bytes.fromhex("93 3b ad 01") + tdf_string(profile.name) +  # DSNM
+            bytes.fromhex("b2 1c f4 00") + tdf_varint(now) +           # LAST
+            bytes.fromhex("c2 99 00 00") + tdf_varint(profile.persona_id) + # PID
+            bytes.fromhex("cf 48 73 00") + tdf_varint(1) +             # STAS
+            bytes.fromhex("e3 29 66 00") + tdf_varint(profile.account_id) + # XREF
+            bytes.fromhex("e3 4e 70 00") + tdf_varint(2) +             # XTYP (2 = PSN)
+            b"\x00"
+        )
+        resp = make_blaze_response(0x0001, command, msg_id, payload_out)
+        writer.write(resp)
+        await writer.drain()
     elif command == 0x00F2: # getEmailOptInSettings
         payload_out = make_email_opt_in_settings_response()
         resp = make_blaze_response(0x0001, command, msg_id, payload_out)
@@ -2815,7 +2991,9 @@ async def handle_blaze_client(reader, writer):
                         make_user_added_notification(
                             session.profile.persona_id,
                             session.profile.account_id,
-                            session.profile.name,
+                            session.external_name or session.profile.name,
+                            external_id=session.external_id,
+                            external_name=session.external_name,
                         )
                     )
                     extended_data_update = make_blaze_notification(
@@ -3270,6 +3448,12 @@ async def handle_autolog_http(reader, writer):
         elif (method == "GET" and path == "/" and
               set(query) == AUTOLOG_BASE_QUERY_KEYS):
             body = make_online_progression_body()
+        elif (method == "GET" and path == "/" and
+              query.get("logMeIn") == ["true"]):
+            profile = PLAYER_REGISTRY.get(peer[0])
+            body = json.dumps({
+                "CollectablesRequestTime": 1,
+            }, separators=(",", ":")).encode("utf-8")
         else:
             body = b'{"status":"ok"}'
         resp = (
@@ -3345,7 +3529,7 @@ async def handle_qos_http(reader, writer):
         query = parse_qs(parsed.query)
         log.info("[QOS HTTP] %s from %s", request_line, peer)
 
-        server_ip = int.from_bytes(bytes((192, 168, 1, 110)), "big")
+        server_ip = int(ipaddress.IPv4Address(SERVER_HOST))
         if parsed.path.endswith("/qos/qos"):
             qtype = int(query.get("qtyp", ["0"])[0] or 0)
             if qtype == 1:
