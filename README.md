@@ -12,6 +12,7 @@ gosredirector.ea.com=192.168.0.69&&gosredirector.online.ea.com=192.168.0.69&&gos
 
 Minor difference from the PC implementation - the server get the player's name from the RPCN name (which is sent as part of the PS3 login request).
 
+Original README from the PC version follows...
 ---
 
 <p align="center">
