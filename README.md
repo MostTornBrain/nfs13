@@ -10,6 +10,10 @@ Also, RPCS3 needs to be configured to use RPCN for the PSN support, and you need
 gosredirector.ea.com=192.168.0.69&&gosredirector.online.ea.com=192.168.0.69&&gosredirector.scert.ea.com=192.168.0.69&&gosredirector.stest.ea.com=192.168.0.69&&gosca.ea.com=192.168.0.69&&nfs13-pc.blaze.ea.com=192.168.0.69&&demangler.ea.com=192.168.0.69&&peach.online.ea.com=192.168.0.69
 ```
 
+Minor difference from the PC implementation - the server get the player's name from the RPCN name (which is sent as part of the PS3 login request).
+
+---
+
 <p align="center">
   <img src="docs/banner.svg" alt="sn0wd0wn: NFS Most Wanted 2012 online revived" width="100%">
 </p>
